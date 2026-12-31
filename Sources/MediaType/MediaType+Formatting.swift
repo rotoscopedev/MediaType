@@ -41,7 +41,7 @@ extension MediaType {
     /// Escapes double quotes in the given string.
     ///
     func escapeQuotes(in string: String) -> String {
-      return value.replacingOccurrences(of: "\"", with: "\\\"")
+      return string.replacingOccurrences(of: "\"", with: "\\\"", options: .literal)
     }
     
     /// Wraps the given string in double quotes.

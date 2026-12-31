@@ -407,6 +407,63 @@ import Testing
     #expect(type.parameters["q"] == "abc \"def\" ghi")
   }
 
+  @Test func parameterWithQuotedSemicolons() {
+    let type: MediaType = #"application/x-custom; q = "one; two=2; three"; mode=fast"#
+    #expect(type.parameters == ["q": "one; two=2; three", "mode": "fast"])
+  }
+
+  @Test func quotedParameterRoundTrip() {
+    let value = #"one"; two"#
+    var type = MediaType(type: .text, subtype: "plain", parameters: ["note": value])
+    #expect(type.parameters["note"] == value)
+
+    type.parameters["charset"] = "UTF-8"
+    #expect(type.normalized().rawValue == #"text/plain; charset=UTF-8; note="one\"; two""#)
+  }
+
+  @Test func escapedQuoteBeforeCombiningMark() {
+    let value = "x; y\"\u{301}z"
+    let raw = "text/plain; note=\"x; y\\\"\u{301}z\""
+    let type = MediaType(type: .text, subtype: "plain", parameters: ["note": value])
+
+    #expect(type.rawValue == raw)
+    #expect(type.parameters["note"] == value)
+    #expect(MediaType(rawValue: raw)?.parameters["note"] == value)
+  }
+
+  @Test func quotedParameterWithDuplicateNames() {
+    var type: MediaType = #"text/plain; Note = "one; mode=hidden"; note=two; mode=fast"#
+    let original = type.rawValue
+    #expect(type.parameters == ["Note": "one; mode=hidden", "note": "two", "mode": "fast"])
+    #expect(type.parameters["NOTE"] == "one; mode=hidden")
+
+    type.parameters["mode"] = "fast"
+    #expect(type.rawValue == original)
+    #expect(type.normalized().rawValue == #"text/plain; mode=fast; note="one; mode=hidden""#)
+  }
+
+  @Test func quotedParameterEndingInBackslash() {
+    let type = MediaType(type: .text, subtype: "plain", parameters: ["a": "x y\\", "b": "p\"q", "c": "z"])
+    #expect(type.parameters == ["a": "x y\\", "b": "p\"q", "c": "z"])
+  }
+
+  @Test func parameterStartingWithCombiningMark() {
+    for value in ["\u{301}x y", "\u{301}a;b", "\u{301}x"] {
+      let type = MediaType(type: .text, subtype: "plain", parameters: ["a": "ok", "b": value, "c": "z"])
+      #expect(type.parameters == ["a": "ok", "b": value, "c": "z"])
+    }
+  }
+
+  @Test func parameterAfterUnclosedQuote() {
+    let type: MediaType = #"text/plain; note="unfinished; mode=fast; q="one; two""#
+    #expect(type.parameters["mode"] == "fast")
+    #expect(type.parameters["q"] == "one; two")
+
+    let incomplete: MediaType = #"text/plain; a=ok; b="; c=z"#
+    #expect(incomplete.parameters["a"] == "ok")
+    #expect(incomplete.parameters["c"] == "z")
+  }
+
   @Test func noParameters() {
     let type: MediaType = "text/html"
     #expect(type.parameters["charset"] == nil)
