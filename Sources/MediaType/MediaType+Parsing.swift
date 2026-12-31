@@ -31,7 +31,7 @@ extension MediaType {
     /// Unescapes quotes in the given string.
     ///
     func unescapeQuotes(in value: String) -> String {
-      return value.replacingOccurrences(of: "\\\"", with: "\"")
+      return value.replacingOccurrences(of: "\\\"", with: "\"", options: .literal)
     }
     
     /// Unquotes the given string, removing double-quote characters from the
@@ -39,13 +39,13 @@ extension MediaType {
     ///
     func unquote(_ value: String) -> String {
       return String(
-        value
+        value.unicodeScalars
           .dropFirst()
           .dropLast()
       )
     }
 
-    if value.hasPrefix("\""), value.hasSuffix("\"") {
+    if value.unicodeScalars.first == "\"", value.unicodeScalars.last == "\"" {
       return unescapeQuotes(in: unquote(value))
     } else {
       return value
@@ -57,20 +57,38 @@ extension MediaType {
   func parse(parameters: some StringProtocol) -> [Parameter] {
     var output: [Parameter] = []
     
-    for param in parameters.components(separatedBy: ";") {
+    // A quote or separator can share a Character with the next combining mark.
+    var remaining = String(parameters).unicodeScalars[...]
+    while !remaining.isEmpty {
+      // Read backwards because the formatter leaves trailing backslashes intact.
+      // Only skip semicolons when we find both ends of a quoted parameter value.
+      var prefix = remaining
+      if let end = remaining.lastIndex(where: { !$0.properties.isWhitespace }), remaining[end] == "\"" {
+        let value = remaining[..<end]
+        if let start = value.indices.last(where: { value[$0] == "\"" && value[..<$0].last != "\\" }),
+           value[..<start].last(where: { !$0.properties.isWhitespace }) == "=" {
+          prefix = value[..<start]
+        }
+      }
+
+      let separator = prefix.lastIndex(of: ";")
+      let start = separator.map { remaining.index(after: $0) } ?? remaining.startIndex
+      let param = remaining[start...]
+      remaining = remaining[..<(separator ?? remaining.startIndex)]
+
       guard let i = param.firstIndex(of: "=") else {
         continue
       }
       let name = param.prefix(upTo: i)
       let value = param.suffix(from: param.index(after: i))
       
-      if name.count > 0 && value.count > 0, let value = parse(value: value.trimmed()) {
+      if !name.isEmpty && !value.isEmpty, let value = parse(value: String(value).trimmed()) {
         output.append(
           Parameter(name: String(name), value: value)
         )
       }
     }
-    return output
+    return output.reversed()
   }
   
   /// Parses the media type to return a set of component substrings.
